@@ -145,7 +145,7 @@ function onBatch(state: BotState, batch: Batch): OrderInput[] {
     const trailHit = note.bestGain >= TRAIL_ARM && gain <= note.bestGain - TRAIL_GIVEBACK;
     // Stall recycler: a green position that stopped making new highs for
     // 200 slots is sold so the capital can chase the next dip instead.
-    const stalled = gain > 0.1 && heldSlots >= 200;
+    const stalled = gain > 0.1 && batch.slot - note.bestGainSlot >= 200;
     const shouldExit =
       gain >= TAKE_PROFIT || gain <= STOP_LOSS || trailHit || stalled ||
       heldSlots >= MAX_HOLD_SLOTS;
@@ -195,4 +195,20 @@ function onBatch(state: BotState, batch: Batch): OrderInput[] {
   return orders.slice(0, 16);
 }
 
-await runBot({ onBatch });
+const diag = { batches: 0, slotFull: 0, pass: 0, entryOrders: 0, cashLow: 0, held: 0 };
+await runBot({
+  onBatch: (state, batch) => {
+    diag.batches++;
+    if (state.committedPositionCount() >= 5) diag.slotFull++;
+    diag.held += state.positions.size;
+    const orders = onBatch(state, batch);
+    for (const order of orders) {
+      if (order.side === "buy" && !state.positions.has(order.mint)) diag.entryOrders++;
+    }
+    return orders;
+  },
+  onDone: async () => {
+    const fs = await import("node:fs");
+    fs.writeFileSync("/tmp/pump-diag.json", JSON.stringify(diag));
+  },
+});
