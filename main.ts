@@ -22,8 +22,8 @@ const MAX_HOLD_SLOTS = 1200;
 const COOLDOWN_SLOTS = 150;
 const CASH_RESERVE = 20_000_000n; // keep 0.02 SOL back for fees
 const FEE_HAIRCUT = 0.9875; // 125 bps curve fee on the way out
-const BUY_SLIPPAGE_BPS = 1500;
-const SELL_SLIPPAGE_BPS = 1500;
+const BUY_SLIPPAGE_BPS = 2500;
+const SELL_SLIPPAGE_BPS = 2500;
 
 interface TapePoint { slot: number; price: number; }
 interface FlowTick { buy: boolean; sol: number; }
@@ -156,8 +156,15 @@ function onBatch(state: BotState, batch: Batch): OrderInput[] {
       continue;
     }
     // Pyramid add: build toward the target cost while the dip stays alive.
-    if (gain >= ADD_MIN_GAIN && holding.cost_lamports < TARGET_COST && !pendingBuyMints.has(mint)) {
-      const room = TARGET_COST - holding.cost_lamports;
+    // Adds go out every batch; pending buys already count toward the target.
+    let pendingCost = 0n;
+    for (const pending of state.pending.values()) {
+      if (pending.order.side === "buy" && pending.order.mint === mint) {
+        pendingCost += BigInt(pending.order.quote_lamports);
+      }
+    }
+    if (gain >= ADD_MIN_GAIN && holding.cost_lamports + pendingCost < TARGET_COST) {
+      const room = TARGET_COST - holding.cost_lamports - pendingCost;
       const cap = state.maxBuyLamports(mint);
       const cash = spendableCash(state);
       let amount = room < cap ? room : cap;
@@ -169,8 +176,15 @@ function onBatch(state: BotState, batch: Batch): OrderInput[] {
     }
   }
 
-  // Fresh entries on mints that traded this batch and pass every filter.
-  for (const mint of traded) {
+  // Fresh entries: scan every tracked mint, deepest real reserve first, so a
+  // slot freed this batch is refilled by the best dip already on the tape.
+  void traded;
+  const candidates = [...tapeByMint.keys()].sort((a, b) => {
+    const ra = state.curves.get(a)?.real_quote_reserves ?? 0n;
+    const rb = state.curves.get(b)?.real_quote_reserves ?? 0n;
+    return ra === rb ? 0 : ra > rb ? -1 : 1;
+  });
+  for (const mint of candidates) {
     if (orders.length >= 16) break;
     if (state.positions.has(mint) || pendingBuyMints.has(mint)) continue;
     if (state.committedPositionCount() + orders.filter((o) => o.side === "buy" && !state.positions.has(o.mint)).length >= 5) break;
