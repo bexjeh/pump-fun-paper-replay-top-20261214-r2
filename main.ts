@@ -22,8 +22,8 @@ const MAX_HOLD_SLOTS = 1200;
 const COOLDOWN_SLOTS = 150;
 const CASH_RESERVE = 20_000_000n; // keep 0.02 SOL back for fees
 const FEE_HAIRCUT = 0.9875; // 125 bps curve fee on the way out
-const BUY_SLIPPAGE_BPS = 300;
-const SELL_SLIPPAGE_BPS = 300;
+const BUY_SLIPPAGE_BPS = 800;
+const SELL_SLIPPAGE_BPS = 800;
 
 interface TapePoint { slot: number; price: number; }
 interface FlowTick { buy: boolean; sol: number; }
@@ -125,6 +125,10 @@ function onBatch(state: BotState, batch: Batch): OrderInput[] {
   // Fills that landed: clear pending markers, stamp exits for cooldown.
   for (const fill of batch.fills) {
     if (fill.side === "buy") pendingBuyMints.delete(fill.mint);
+    if (fill.side === "sell" && fill.status !== "filled") {
+      const note = heldNotes.get(fill.mint);
+      if (note) note.exiting = false;
+    }
     if (fill.side === "sell" && fill.status === "filled" && !state.positions.has(fill.mint)) {
       heldNotes.delete(fill.mint);
       cooldownUntil.set(fill.mint, batch.slot + COOLDOWN_SLOTS);
