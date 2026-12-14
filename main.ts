@@ -32,6 +32,7 @@ interface HeldNote {
   bestGain: number;
   bestGainSlot: number;
   exiting: boolean;
+  lastAddSlot: number;
 }
 
 const tapeByMint = new Map<string, TapePoint[]>();
@@ -55,7 +56,7 @@ function liquidationGain(state: BotState, mint: string): number | null {
   const vTokens = Number(curve.virtual_token_reserves);
   const vQuote = Number(curve.virtual_quote_reserves);
   if (tokens <= 0 || vTokens <= 0) return null;
-  const proceeds = tokens * (vQuote / vTokens) * FEE_HAIRCUT;
+  const proceeds = (vQuote * tokens) / (vTokens + tokens) * FEE_HAIRCUT;
   return proceeds / Number(holding.cost_lamports) - 1;
 }
 
@@ -134,7 +135,7 @@ function onBatch(state: BotState, batch: Batch): OrderInput[] {
   for (const [mint, holding] of state.positions) {
     let note = heldNotes.get(mint);
     if (!note) {
-      note = { enteredSlot: batch.slot, bestGain: -Infinity, bestGainSlot: batch.slot, exiting: false };
+      note = { enteredSlot: batch.slot, bestGain: -Infinity, bestGainSlot: batch.slot, exiting: false, lastAddSlot: -9999 };
       heldNotes.set(mint, note);
     }
     if (note.exiting) continue;
@@ -165,7 +166,7 @@ function onBatch(state: BotState, batch: Batch): OrderInput[] {
         pendingCost += BigInt(pending.order.quote_lamports);
       }
     }
-    if (gain >= ADD_MIN_GAIN && holding.cost_lamports + pendingCost < TARGET_COST) {
+    if (gain >= ADD_MIN_GAIN && holding.cost_lamports + pendingCost < TARGET_COST && batch.slot - note.lastAddSlot >= 50) {
       const room = TARGET_COST - holding.cost_lamports - pendingCost;
       const cap = (state.maxBuyLamports(mint) * 85n) / 100n;
       const cash = spendableCash(state);
@@ -174,6 +175,7 @@ function onBatch(state: BotState, batch: Batch): OrderInput[] {
       if (amount >= 10_000_000n) {
         orders.push(buyOrder(mint, amount));
         pendingBuyMints.add(mint);
+        note.lastAddSlot = batch.slot;
       }
     }
   }
@@ -195,7 +197,7 @@ function onBatch(state: BotState, batch: Batch): OrderInput[] {
     orders.push(buyOrder(mint, amount));
     pendingBuyMints.add(mint);
     heldNotes.set(mint, {
-      enteredSlot: batch.slot, bestGain: -Infinity, bestGainSlot: batch.slot, exiting: false,
+      enteredSlot: batch.slot, bestGain: -Infinity, bestGainSlot: batch.slot, exiting: false, lastAddSlot: batch.slot,
     });
   }
 
