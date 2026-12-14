@@ -9,7 +9,7 @@ const SOL = 1_000_000_000n;
 const MIN_REAL_RESERVE = 13n * SOL; // only curves with real depth
 const DIP_FLOOR = 0.5; // price at least half the trailing peak
 const DIP_CEIL = 0.7; // and at most 70% of it
-const BOUNCE = 1.08; // 5% off the post-peak low confirms the turn
+const BOUNCE = 1.05; // 5% off the post-peak low confirms the turn
 const PEAK_WINDOW_SLOTS = 1500;
 const ENTRY_STAKE = 1n * SOL;
 const TARGET_COST = 5n * SOL; // pyramid adds build toward this cost basis
@@ -19,7 +19,7 @@ const STOP_LOSS = -0.12;
 const TRAIL_ARM = 0.2;
 const TRAIL_GIVEBACK = 0.12;
 const MAX_HOLD_SLOTS = 1200;
-const COOLDOWN_SLOTS = 1_000_000;
+const COOLDOWN_SLOTS = 1_000_000; // one trip per mint: breadth over re-entry
 const CASH_RESERVE = 20_000_000n; // keep 0.02 SOL back for fees
 const FEE_HAIRCUT = 0.9875; // 125 bps curve fee on the way out
 const BUY_SLIPPAGE_BPS = 1500;
@@ -124,19 +124,8 @@ function onBatch(state: BotState, batch: Batch): OrderInput[] {
   // Fills that landed: clear pending markers, stamp exits for cooldown.
   for (const fill of batch.fills) {
     if (fill.side === "buy") pendingBuyMints.delete(fill.mint);
-    if (fill.side === "sell" && fill.status !== "filled") {
-      const note = heldNotes.get(fill.mint);
-      if (note) note.exiting = false;
-    }
     if (fill.side === "sell" && fill.status === "filled" && !state.positions.has(fill.mint)) {
       heldNotes.delete(fill.mint);
-      cooldownUntil.set(fill.mint, batch.slot + COOLDOWN_SLOTS);
-    }
-    if (fill.side === "sell" && fill.status === "filled" && state.positions.has(fill.mint)) {
-      // A pending add filled after the exit: this is a fresh position.
-      heldNotes.set(fill.mint, {
-        enteredSlot: batch.slot, bestGain: -Infinity, bestGainSlot: batch.slot, exiting: false,
-      });
       cooldownUntil.set(fill.mint, batch.slot + COOLDOWN_SLOTS);
     }
   }
@@ -207,20 +196,4 @@ function onBatch(state: BotState, batch: Batch): OrderInput[] {
   return orders.slice(0, 16);
 }
 
-const diag = { batches: 0, slotFull: 0, pass: 0, entryOrders: 0, cashLow: 0, held: 0 };
-await runBot({
-  onBatch: (state, batch) => {
-    diag.batches++;
-    if (state.committedPositionCount() >= 5) diag.slotFull++;
-    diag.held += state.positions.size;
-    const orders = onBatch(state, batch);
-    for (const order of orders) {
-      if (order.side === "buy" && !state.positions.has(order.mint)) diag.entryOrders++;
-    }
-    return orders;
-  },
-  onDone: async () => {
-    const fs = await import("node:fs");
-    fs.writeFileSync("/tmp/pump-diag.json", JSON.stringify(diag));
-  },
-});
+await runBot({ onBatch });

@@ -10,8 +10,8 @@ liquid bonding curves (real reserve at least 13 SOL) that have fallen to
 with buy-side flow in the last six trades. Adds pyramid the cost basis toward
 5 SOL while the position is no worse than -10% on liquidation value; exits
 recycle capital at +25%, cut at -12%, trail a +20% peak by 12 points, sell a
-stalled green position after 200 slots, and cap holds at 1200 slots with a
-150-slot cooldown before re-entry.
+stalled green position after 200 slots, cap holds at 1200 slots, and take
+only one trip per mint so capital keeps rotating into fresh dips.
 
 ## Run it
 
