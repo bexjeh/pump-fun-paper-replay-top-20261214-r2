@@ -186,7 +186,13 @@ function onBatch(state: BotState, batch: Batch): OrderInput[] {
     }
   }
 
-  // Fresh entries on mints that traded this batch and pass every filter.
+  // Fresh entries on mints that traded this batch and pass every filter,
+  // deepest real reserve first when several dips compete for a slot.
+  traded.sort((a, b) => {
+    const ra = state.curves.get(a)?.real_quote_reserves ?? 0n;
+    const rb = state.curves.get(b)?.real_quote_reserves ?? 0n;
+    return ra === rb ? 0 : ra > rb ? -1 : 1;
+  });
   for (const mint of traded) {
     if (orders.length >= 16) break;
     if (state.positions.has(mint) || pendingBuyMints.has(mint)) continue;
