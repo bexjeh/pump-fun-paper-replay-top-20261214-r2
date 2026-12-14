@@ -56,7 +56,7 @@ function liquidationGain(state: BotState, mint: string): number | null {
   const vTokens = Number(curve.virtual_token_reserves);
   const vQuote = Number(curve.virtual_quote_reserves);
   if (tokens <= 0 || vTokens <= 0) return null;
-  const proceeds = (vQuote * tokens) / (vTokens + tokens) * FEE_HAIRCUT;
+  const proceeds = tokens * (vQuote / vTokens) * FEE_HAIRCUT;
   return proceeds / Number(holding.cost_lamports) - 1;
 }
 
