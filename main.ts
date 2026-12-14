@@ -158,9 +158,16 @@ function onBatch(state: BotState, batch: Batch): OrderInput[] {
       continue;
     }
     // Pyramid add: build toward the target cost while the dip stays alive.
-    if (gain >= ADD_MIN_GAIN && holding.cost_lamports < TARGET_COST && !pendingBuyMints.has(mint)) {
-      const room = TARGET_COST - holding.cost_lamports;
-      const cap = (state.maxBuyLamports(mint) * 85n) / 100n;
+    // Pending buys count toward the target so adds can go out every batch.
+    let pendingCost = 0n;
+    for (const pending of state.pending.values()) {
+      if (pending.order.side === "buy" && pending.order.mint === mint) {
+        pendingCost += BigInt(pending.order.quote_lamports);
+      }
+    }
+    if (gain >= ADD_MIN_GAIN && holding.cost_lamports + pendingCost < TARGET_COST) {
+      const room = TARGET_COST - holding.cost_lamports - pendingCost;
+      const cap = state.maxBuyLamports(mint);
       const cash = spendableCash(state);
       let amount = room < cap ? room : cap;
       if (amount > cash) amount = cash;
@@ -180,7 +187,7 @@ function onBatch(state: BotState, batch: Batch): OrderInput[] {
     const curve = state.curves.get(mint);
     if (!curve || curve.complete || curve.real_quote_reserves < MIN_REAL_RESERVE) continue;
     if (!dipConfirmed(mint) || !flowConfirmed(mint)) continue;
-    const cap = (state.maxBuyLamports(mint) * 85n) / 100n;
+    const cap = state.maxBuyLamports(mint);
     const cash = spendableCash(state);
     let amount = ENTRY_STAKE < cap ? ENTRY_STAKE : cap;
     if (amount > cash) amount = cash;
