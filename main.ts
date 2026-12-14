@@ -145,7 +145,7 @@ function onBatch(state: BotState, batch: Batch): OrderInput[] {
     const trailHit = note.bestGain >= TRAIL_ARM && gain <= note.bestGain - TRAIL_GIVEBACK;
     // Stall recycler: a green position that stopped making new highs for
     // 200 slots is sold so the capital can chase the next dip instead.
-    const stalled = gain > 0.1 && batch.slot - note.bestGainSlot >= 200;
+    const stalled = gain > 0.1 && heldSlots >= 200;
     const shouldExit =
       gain >= TAKE_PROFIT || gain <= STOP_LOSS || trailHit || stalled ||
       heldSlots >= MAX_HOLD_SLOTS;
@@ -158,15 +158,8 @@ function onBatch(state: BotState, batch: Batch): OrderInput[] {
       continue;
     }
     // Pyramid add: build toward the target cost while the dip stays alive.
-    // Pending buys count toward the target so adds can go out every batch.
-    let pendingCost = 0n;
-    for (const pending of state.pending.values()) {
-      if (pending.order.side === "buy" && pending.order.mint === mint) {
-        pendingCost += BigInt(pending.order.quote_lamports);
-      }
-    }
-    if (gain >= ADD_MIN_GAIN && holding.cost_lamports + pendingCost < TARGET_COST) {
-      const room = TARGET_COST - holding.cost_lamports - pendingCost;
+    if (gain >= ADD_MIN_GAIN && holding.cost_lamports < TARGET_COST && !pendingBuyMints.has(mint)) {
+      const room = TARGET_COST - holding.cost_lamports;
       const cap = state.maxBuyLamports(mint);
       const cash = spendableCash(state);
       let amount = room < cap ? room : cap;
