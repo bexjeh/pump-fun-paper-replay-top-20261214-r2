@@ -10,7 +10,7 @@ const MIN_REAL_RESERVE = 13n * SOL; // only curves with real depth
 const DIP_FLOOR = 0.5; // price at least half the trailing peak
 const DIP_CEIL = 0.7; // and at most 70% of it
 const BOUNCE = 1.05; // 5% off the post-peak low confirms the turn
-const PEAK_WINDOW_SLOTS = 1_000_000;
+const PEAK_WINDOW_SLOTS = 1500;
 const ENTRY_STAKE = 1n * SOL;
 const TARGET_COST = 5n * SOL; // pyramid adds build toward this cost basis
 const ADD_MIN_GAIN = -0.1; // keep adding while the dip is only mildly red
@@ -55,7 +55,7 @@ function liquidationGain(state: BotState, mint: string): number | null {
   const vTokens = Number(curve.virtual_token_reserves);
   const vQuote = Number(curve.virtual_quote_reserves);
   if (tokens <= 0 || vTokens <= 0) return null;
-  const proceeds = (vQuote * tokens) / (vTokens + tokens) * FEE_HAIRCUT;
+  const proceeds = tokens * (vQuote / vTokens) * FEE_HAIRCUT;
   return proceeds / Number(holding.cost_lamports) - 1;
 }
 
