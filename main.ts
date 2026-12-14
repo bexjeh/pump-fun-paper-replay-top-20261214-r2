@@ -158,9 +158,10 @@ function onBatch(state: BotState, batch: Batch): OrderInput[] {
       continue;
     }
     // Pyramid add: build toward the target cost while the dip stays alive.
-    if (gain >= ADD_MIN_GAIN && holding.cost_lamports < TARGET_COST &&
-        !pendingBuyMints.has(mint) && flowConfirmed(mint)) {
-      const room = TARGET_COST - holding.cost_lamports;
+    const liquidationValue = Number(holding.cost_lamports) * (1 + gain);
+    if (gain >= ADD_MIN_GAIN && liquidationValue < Number(TARGET_COST) &&
+        !pendingBuyMints.has(mint)) {
+      const room = BigInt(Math.max(0, Math.floor(Number(TARGET_COST) - liquidationValue)));
       const cap = state.maxBuyLamports(mint);
       const cash = spendableCash(state);
       let amount = room < cap ? room : cap;
