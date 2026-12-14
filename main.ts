@@ -22,8 +22,8 @@ const MAX_HOLD_SLOTS = 1200;
 const COOLDOWN_SLOTS = 150;
 const CASH_RESERVE = 20_000_000n; // keep 0.02 SOL back for fees
 const FEE_HAIRCUT = 0.9875; // 125 bps curve fee on the way out
-const BUY_SLIPPAGE_BPS = 800;
-const SELL_SLIPPAGE_BPS = 800;
+const BUY_SLIPPAGE_BPS = 2500;
+const SELL_SLIPPAGE_BPS = 2500;
 
 interface TapePoint { slot: number; price: number; }
 interface FlowTick { buy: boolean; sol: number; }
