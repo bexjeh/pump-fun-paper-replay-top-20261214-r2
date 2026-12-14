@@ -19,7 +19,7 @@ const STOP_LOSS = -0.12;
 const TRAIL_ARM = 0.2;
 const TRAIL_GIVEBACK = 0.12;
 const MAX_HOLD_SLOTS = 1200;
-const COOLDOWN_SLOTS = 150;
+const COOLDOWN_SLOTS = 1_000_000;
 const CASH_RESERVE = 20_000_000n; // keep 0.02 SOL back for fees
 const FEE_HAIRCUT = 0.9875; // 125 bps curve fee on the way out
 const BUY_SLIPPAGE_BPS = 1500;
@@ -161,7 +161,7 @@ function onBatch(state: BotState, batch: Batch): OrderInput[] {
     if (gain >= ADD_MIN_GAIN && holding.cost_lamports < TARGET_COST &&
         !pendingBuyMints.has(mint)) {
       const room = TARGET_COST - holding.cost_lamports;
-      const cap = ENTRY_STAKE / 2n;
+      const cap = state.maxBuyLamports(mint);
       const cash = spendableCash(state);
       let amount = room < cap ? room : cap;
       if (amount > cash) amount = cash;
@@ -181,7 +181,7 @@ function onBatch(state: BotState, batch: Batch): OrderInput[] {
     const curve = state.curves.get(mint);
     if (!curve || curve.complete || curve.real_quote_reserves < MIN_REAL_RESERVE) continue;
     if (!dipConfirmed(mint) || !flowConfirmed(mint)) continue;
-    const cap = ENTRY_STAKE / 2n;
+    const cap = state.maxBuyLamports(mint);
     const cash = spendableCash(state);
     let amount = ENTRY_STAKE < cap ? ENTRY_STAKE : cap;
     if (amount > cash) amount = cash;
