@@ -19,7 +19,7 @@ const STOP_LOSS = -0.12;
 const TRAIL_ARM = 0.2;
 const TRAIL_GIVEBACK = 0.12;
 const MAX_HOLD_SLOTS = 1200;
-const COOLDOWN_SLOTS = 1500;
+const COOLDOWN_SLOTS = 1_000_000;
 const CASH_RESERVE = 20_000_000n; // keep 0.02 SOL back for fees
 const FEE_HAIRCUT = 0.9875; // 125 bps curve fee on the way out
 const BUY_SLIPPAGE_BPS = 1500;
@@ -158,9 +158,14 @@ function onBatch(state: BotState, batch: Batch): OrderInput[] {
       continue;
     }
     // Pyramid add: build toward the target cost while the dip stays alive.
-    if (gain >= ADD_MIN_GAIN && holding.cost_lamports < TARGET_COST &&
-        !pendingBuyMints.has(mint)) {
-      const room = TARGET_COST - holding.cost_lamports;
+    let pendingCost = 0n;
+    for (const pending of state.pending.values()) {
+      if (pending.order.side === "buy" && pending.order.mint === mint) {
+        pendingCost += BigInt(pending.order.quote_lamports);
+      }
+    }
+    if (gain >= ADD_MIN_GAIN && holding.cost_lamports + pendingCost < TARGET_COST) {
+      const room = TARGET_COST - holding.cost_lamports - pendingCost;
       const cap = state.maxBuyLamports(mint);
       const cash = spendableCash(state);
       let amount = room < cap ? room : cap;
