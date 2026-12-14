@@ -7,8 +7,8 @@ import type { Batch, BotState, OrderInput } from "./vendor/makefun-bot.ts";
 
 const SOL = 1_000_000_000n;
 const MIN_REAL_RESERVE = 13n * SOL; // only curves with real depth
-const DIP_FLOOR = 0.3; // price at least 30% of the trailing peak
-const DIP_CEIL = 0.5; // and at most half of it
+const DIP_FLOOR = 0.5; // price at least half the trailing peak
+const DIP_CEIL = 0.7; // and at most 70% of it
 const BOUNCE = 1.05; // 5% off the post-peak low confirms the turn
 const PEAK_WINDOW_SLOTS = 1500;
 const ENTRY_STAKE = 1n * SOL;
@@ -158,7 +158,8 @@ function onBatch(state: BotState, batch: Batch): OrderInput[] {
       continue;
     }
     // Pyramid add: build toward the target cost while the dip stays alive.
-    if (gain >= ADD_MIN_GAIN && holding.cost_lamports < TARGET_COST && !pendingBuyMints.has(mint)) {
+    if (gain >= ADD_MIN_GAIN && holding.cost_lamports < TARGET_COST &&
+        !pendingBuyMints.has(mint) && flowConfirmed(mint)) {
       const room = TARGET_COST - holding.cost_lamports;
       const cap = state.maxBuyLamports(mint);
       const cash = spendableCash(state);
