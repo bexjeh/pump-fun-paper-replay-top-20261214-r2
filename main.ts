@@ -124,6 +124,10 @@ function onBatch(state: BotState, batch: Batch): OrderInput[] {
   // Fills that landed: clear pending markers, stamp exits for cooldown.
   for (const fill of batch.fills) {
     if (fill.side === "buy") pendingBuyMints.delete(fill.mint);
+    if (fill.side === "sell" && fill.status !== "filled") {
+      const note = heldNotes.get(fill.mint);
+      if (note) note.exiting = false;
+    }
     if (fill.side === "sell" && fill.status === "filled" && !state.positions.has(fill.mint)) {
       heldNotes.delete(fill.mint);
       cooldownUntil.set(fill.mint, batch.slot + COOLDOWN_SLOTS);
@@ -158,14 +162,9 @@ function onBatch(state: BotState, batch: Batch): OrderInput[] {
       continue;
     }
     // Pyramid add: build toward the target cost while the dip stays alive.
-    let pendingCost = 0n;
-    for (const pending of state.pending.values()) {
-      if (pending.order.side === "buy" && pending.order.mint === mint) {
-        pendingCost += BigInt(pending.order.quote_lamports);
-      }
-    }
-    if (gain >= ADD_MIN_GAIN && holding.cost_lamports + pendingCost < TARGET_COST) {
-      const room = TARGET_COST - holding.cost_lamports - pendingCost;
+    if (gain >= ADD_MIN_GAIN && holding.cost_lamports < TARGET_COST &&
+        !pendingBuyMints.has(mint)) {
+      const room = TARGET_COST - holding.cost_lamports;
       const cap = state.maxBuyLamports(mint);
       const cash = spendableCash(state);
       let amount = room < cap ? room : cap;
