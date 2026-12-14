@@ -22,8 +22,8 @@ const MAX_HOLD_SLOTS = 1200;
 const COOLDOWN_SLOTS = 150;
 const CASH_RESERVE = 20_000_000n; // keep 0.02 SOL back for fees
 const FEE_HAIRCUT = 0.9875; // 125 bps curve fee on the way out
-const BUY_SLIPPAGE_BPS = 2500;
-const SELL_SLIPPAGE_BPS = 2500;
+const BUY_SLIPPAGE_BPS = 1500;
+const SELL_SLIPPAGE_BPS = 1500;
 
 interface TapePoint { slot: number; price: number; }
 interface FlowTick { buy: boolean; sol: number; }
@@ -32,7 +32,6 @@ interface HeldNote {
   bestGain: number;
   bestGainSlot: number;
   exiting: boolean;
-  lastAddSlot: number;
 }
 
 const tapeByMint = new Map<string, TapePoint[]>();
@@ -56,7 +55,7 @@ function liquidationGain(state: BotState, mint: string): number | null {
   const vTokens = Number(curve.virtual_token_reserves);
   const vQuote = Number(curve.virtual_quote_reserves);
   if (tokens <= 0 || vTokens <= 0) return null;
-  const proceeds = tokens * (vQuote / vTokens) * FEE_HAIRCUT;
+  const proceeds = (vQuote * tokens) / (vTokens + tokens) * FEE_HAIRCUT;
   return proceeds / Number(holding.cost_lamports) - 1;
 }
 
@@ -64,9 +63,7 @@ function recordTape(batch: Batch, state: BotState): string[] {
   const traded: string[] = [];
   for (const event of batch.events) {
     if (event.event !== "TradeEvent") continue;
-    void state;
-    const price = Number(BigInt(event.virtual_quote_reserves)) /
-      Number(BigInt(event.virtual_token_reserves));
+    const price = curvePrice(state, event.mint);
     if (price <= 0) continue;
     let tape = tapeByMint.get(event.mint);
     if (!tape) { tape = []; tapeByMint.set(event.mint, tape); }
@@ -125,10 +122,6 @@ function onBatch(state: BotState, batch: Batch): OrderInput[] {
   // Fills that landed: clear pending markers, stamp exits for cooldown.
   for (const fill of batch.fills) {
     if (fill.side === "buy") pendingBuyMints.delete(fill.mint);
-    if (fill.side === "sell" && fill.status !== "filled") {
-      const note = heldNotes.get(fill.mint);
-      if (note) note.exiting = false;
-    }
     if (fill.side === "sell" && fill.status === "filled" && !state.positions.has(fill.mint)) {
       heldNotes.delete(fill.mint);
       cooldownUntil.set(fill.mint, batch.slot + COOLDOWN_SLOTS);
@@ -139,7 +132,7 @@ function onBatch(state: BotState, batch: Batch): OrderInput[] {
   for (const [mint, holding] of state.positions) {
     let note = heldNotes.get(mint);
     if (!note) {
-      note = { enteredSlot: batch.slot, bestGain: -Infinity, bestGainSlot: batch.slot, exiting: false, lastAddSlot: -9999 };
+      note = { enteredSlot: batch.slot, bestGain: -Infinity, bestGainSlot: batch.slot, exiting: false };
       heldNotes.set(mint, note);
     }
     if (note.exiting) continue;
@@ -163,36 +156,20 @@ function onBatch(state: BotState, batch: Batch): OrderInput[] {
       continue;
     }
     // Pyramid add: build toward the target cost while the dip stays alive.
-    // Adds go out every batch; pending buys already count toward the target.
-    let pendingCost = 0n;
-    for (const pending of state.pending.values()) {
-      if (pending.order.side === "buy" && pending.order.mint === mint) {
-        pendingCost += BigInt(pending.order.quote_lamports);
-      }
-    }
-    const buildingEntry = holding.cost_lamports + pendingCost < ENTRY_STAKE;
-    if (gain >= ADD_MIN_GAIN && holding.cost_lamports + pendingCost < TARGET_COST &&
-        (buildingEntry || batch.slot - note.lastAddSlot >= 150)) {
-      const room = TARGET_COST - holding.cost_lamports - pendingCost;
-      const cap = (state.maxBuyLamports(mint) * 85n) / 100n;
+    if (gain >= ADD_MIN_GAIN && holding.cost_lamports < TARGET_COST && !pendingBuyMints.has(mint)) {
+      const room = TARGET_COST - holding.cost_lamports;
+      const cap = state.maxBuyLamports(mint);
       const cash = spendableCash(state);
       let amount = room < cap ? room : cap;
       if (amount > cash) amount = cash;
       if (amount >= 10_000_000n) {
         orders.push(buyOrder(mint, amount));
         pendingBuyMints.add(mint);
-        note.lastAddSlot = batch.slot;
       }
     }
   }
 
-  // Fresh entries on mints that traded this batch and pass every filter,
-  // deepest real reserve first when several dips compete for a slot.
-  traded.sort((a, b) => {
-    const ra = state.curves.get(a)?.real_quote_reserves ?? 0n;
-    const rb = state.curves.get(b)?.real_quote_reserves ?? 0n;
-    return ra === rb ? 0 : ra > rb ? -1 : 1;
-  });
+  // Fresh entries on mints that traded this batch and pass every filter.
   for (const mint of traded) {
     if (orders.length >= 16) break;
     if (state.positions.has(mint) || pendingBuyMints.has(mint)) continue;
@@ -201,7 +178,7 @@ function onBatch(state: BotState, batch: Batch): OrderInput[] {
     const curve = state.curves.get(mint);
     if (!curve || curve.complete || curve.real_quote_reserves < MIN_REAL_RESERVE) continue;
     if (!dipConfirmed(mint) || !flowConfirmed(mint)) continue;
-    const cap = (state.maxBuyLamports(mint) * 85n) / 100n;
+    const cap = state.maxBuyLamports(mint);
     const cash = spendableCash(state);
     let amount = ENTRY_STAKE < cap ? ENTRY_STAKE : cap;
     if (amount > cash) amount = cash;
@@ -209,29 +186,11 @@ function onBatch(state: BotState, batch: Batch): OrderInput[] {
     orders.push(buyOrder(mint, amount));
     pendingBuyMints.add(mint);
     heldNotes.set(mint, {
-      enteredSlot: batch.slot, bestGain: -Infinity, bestGainSlot: batch.slot, exiting: false, lastAddSlot: batch.slot,
+      enteredSlot: batch.slot, bestGain: -Infinity, bestGainSlot: batch.slot, exiting: false,
     });
   }
 
   return orders.slice(0, 16);
 }
 
-const diag = { rejects: {} as Record<string, number>, exits: {} as Record<string, number>, entries: 0, adds: 0 };
-await runBot({
-  onBatch: (state, batch) => {
-    for (const fill of batch.fills) {
-      if (fill.status === "rejected") diag.rejects[fill.reason ?? "?"] = (diag.rejects[fill.reason ?? "?"] ?? 0) + 1;
-    }
-    const orders = onBatch(state, batch);
-    for (const order of orders) {
-      if (order.side === "sell") diag.exits.sell = (diag.exits.sell ?? 0) + 1;
-      else if (state.positions.has(order.mint)) diag.adds++;
-      else diag.entries++;
-    }
-    return orders;
-  },
-  onDone: async () => {
-    const fs = await import("node:fs");
-    fs.writeFileSync("/tmp/pump-diag.json", JSON.stringify(diag));
-  },
-});
+await runBot({ onBatch });
