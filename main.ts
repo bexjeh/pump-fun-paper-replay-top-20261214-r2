@@ -214,5 +214,8 @@ await runBot({
     }
     return orders;
   },
-  onDone: () => { console.error("DIAG", JSON.stringify(diag)); },
+  onDone: async () => {
+    const fs = await import("node:fs");
+    fs.writeFileSync("/tmp/pump-diag.json", JSON.stringify(diag));
+  },
 });
