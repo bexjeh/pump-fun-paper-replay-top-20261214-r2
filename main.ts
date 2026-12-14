@@ -166,7 +166,9 @@ function onBatch(state: BotState, batch: Batch): OrderInput[] {
         pendingCost += BigInt(pending.order.quote_lamports);
       }
     }
-    if (gain >= ADD_MIN_GAIN && holding.cost_lamports + pendingCost < TARGET_COST && batch.slot - note.lastAddSlot >= 150) {
+    const buildingEntry = holding.cost_lamports + pendingCost < ENTRY_STAKE;
+    if (gain >= ADD_MIN_GAIN && holding.cost_lamports + pendingCost < TARGET_COST &&
+        (buildingEntry || batch.slot - note.lastAddSlot >= 150)) {
       const room = TARGET_COST - holding.cost_lamports - pendingCost;
       const cap = (state.maxBuyLamports(mint) * 85n) / 100n;
       const cash = spendableCash(state);
