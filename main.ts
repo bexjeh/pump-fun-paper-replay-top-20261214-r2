@@ -132,6 +132,13 @@ function onBatch(state: BotState, batch: Batch): OrderInput[] {
       heldNotes.delete(fill.mint);
       cooldownUntil.set(fill.mint, batch.slot + COOLDOWN_SLOTS);
     }
+    if (fill.side === "sell" && fill.status === "filled" && state.positions.has(fill.mint)) {
+      // A pending add filled after the exit: this is a fresh position.
+      heldNotes.set(fill.mint, {
+        enteredSlot: batch.slot, bestGain: -Infinity, bestGainSlot: batch.slot, exiting: false,
+      });
+      cooldownUntil.set(fill.mint, batch.slot + COOLDOWN_SLOTS);
+    }
   }
 
   // Manage held positions first: exits free slots and capital for new dips.
