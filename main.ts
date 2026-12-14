@@ -63,7 +63,9 @@ function recordTape(batch: Batch, state: BotState): string[] {
   const traded: string[] = [];
   for (const event of batch.events) {
     if (event.event !== "TradeEvent") continue;
-    const price = curvePrice(state, event.mint);
+    void state;
+    const price = Number(BigInt(event.virtual_quote_reserves)) /
+      Number(BigInt(event.virtual_token_reserves));
     if (price <= 0) continue;
     let tape = tapeByMint.get(event.mint);
     if (!tape) { tape = []; tapeByMint.set(event.mint, tape); }
