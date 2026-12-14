@@ -176,15 +176,8 @@ function onBatch(state: BotState, batch: Batch): OrderInput[] {
     }
   }
 
-  // Fresh entries: scan every tracked mint, deepest real reserve first, so a
-  // slot freed this batch is refilled by the best dip already on the tape.
-  void traded;
-  const candidates = [...tapeByMint.keys()].sort((a, b) => {
-    const ra = state.curves.get(a)?.real_quote_reserves ?? 0n;
-    const rb = state.curves.get(b)?.real_quote_reserves ?? 0n;
-    return ra === rb ? 0 : ra > rb ? -1 : 1;
-  });
-  for (const mint of candidates) {
+  // Fresh entries on mints that traded this batch and pass every filter.
+  for (const mint of traded) {
     if (orders.length >= 16) break;
     if (state.positions.has(mint) || pendingBuyMints.has(mint)) continue;
     if (state.committedPositionCount() + orders.filter((o) => o.side === "buy" && !state.positions.has(o.mint)).length >= 5) break;
@@ -207,4 +200,19 @@ function onBatch(state: BotState, batch: Batch): OrderInput[] {
   return orders.slice(0, 16);
 }
 
-await runBot({ onBatch });
+const diag = { rejects: {} as Record<string, number>, exits: {} as Record<string, number>, entries: 0, adds: 0 };
+await runBot({
+  onBatch: (state, batch) => {
+    for (const fill of batch.fills) {
+      if (fill.status === "rejected") diag.rejects[fill.reason ?? "?"] = (diag.rejects[fill.reason ?? "?"] ?? 0) + 1;
+    }
+    const orders = onBatch(state, batch);
+    for (const order of orders) {
+      if (order.side === "sell") diag.exits.sell = (diag.exits.sell ?? 0) + 1;
+      else if (state.positions.has(order.mint)) diag.adds++;
+      else diag.entries++;
+    }
+    return orders;
+  },
+  onDone: () => { console.error("DIAG", JSON.stringify(diag)); },
+});
