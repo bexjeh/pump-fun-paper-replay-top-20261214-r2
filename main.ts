@@ -165,7 +165,7 @@ function onBatch(state: BotState, batch: Batch): OrderInput[] {
     }
     if (gain >= ADD_MIN_GAIN && holding.cost_lamports + pendingCost < TARGET_COST) {
       const room = TARGET_COST - holding.cost_lamports - pendingCost;
-      const cap = state.maxBuyLamports(mint);
+      const cap = (state.maxBuyLamports(mint) * 85n) / 100n;
       const cash = spendableCash(state);
       let amount = room < cap ? room : cap;
       if (amount > cash) amount = cash;
@@ -185,7 +185,7 @@ function onBatch(state: BotState, batch: Batch): OrderInput[] {
     const curve = state.curves.get(mint);
     if (!curve || curve.complete || curve.real_quote_reserves < MIN_REAL_RESERVE) continue;
     if (!dipConfirmed(mint) || !flowConfirmed(mint)) continue;
-    const cap = state.maxBuyLamports(mint);
+    const cap = (state.maxBuyLamports(mint) * 85n) / 100n;
     const cash = spendableCash(state);
     let amount = ENTRY_STAKE < cap ? ENTRY_STAKE : cap;
     if (amount > cash) amount = cash;
